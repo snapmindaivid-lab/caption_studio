@@ -1,9 +1,24 @@
 """
-Caption Studio Pro v4.0
+Caption Studio Pro v1.1 alpha
 Core engine from the proven simple implementation +
 full feature set: GPU auto-detect, themes, waveform,
 profanity filter, AI learning, real device switcher, export, etc.
 """
+#  Licensed under GNU GPL v3
+#  Copyright (C) 2026 NovaCode
+#
+#  This program is free software: you can redistribute it and/or modify
+#  it under the terms of the GNU General Public License as published by
+#  the Free Software Foundation, either version 3 of the License, or
+#  (at your option) any later version.
+#
+#  This program is distributed in the hope that it will be useful,
+#  but WITHOUT ANY WARRANTY; without even the implied warranty of
+#  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+#  GNU General Public License for more details.
+#
+#  You should have received a copy of the GNU General Public License
+#  along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 import tkinter as tk
 from tkinter import ttk, colorchooser, filedialog, messagebox, font as tkfont
@@ -33,6 +48,7 @@ except ImportError:
 SAMPLE_RATE = 16000
 BLOCKSIZE   = 2048
 CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+MODEL_DIR   = os.path.join(os.path.dirname(os.path.abspath(__file__)), "models")
 
 LANGUAGES = {
     "English":     "en",
@@ -218,6 +234,17 @@ def _best_device() -> tuple[str, str]:
         return "cuda", "int8"          # int8 works on both GPU and CPU
     return "cpu", "int8"
 
+def _get_model_path(size: str) -> str:
+    """Return a local model path if available, otherwise return the model size name."""
+    local_dir = os.path.join(MODEL_DIR, size)
+    local_bin = os.path.join(MODEL_DIR, f"{size}.bin")
+    if os.path.isdir(local_dir):
+        return local_dir
+    if os.path.isfile(local_bin):
+        return local_bin
+    return size
+
+
 def load_model(size: str | None = None, on_done=None):
     global model
     sz  = size or state["model_size"]
@@ -230,16 +257,20 @@ def load_model(size: str | None = None, on_done=None):
     else:
         dev, ctype = "cpu", "int8"
 
+    model_src = _get_model_path(sz)
     log(f"Loading '{sz}' on {dev.upper()} [{ctype}]…")
+    if model_src != sz:
+        log(f"Using offline model path: {model_src}")
+
     try:
         if not WHISPER_OK:
             raise ImportError("faster-whisper missing")
-        model = WhisperModel(sz, device=dev, compute_type=ctype)
+        model = WhisperModel(model_src, device=dev, compute_type=ctype)
         log(f"'{sz}' ready ({dev.upper()})", "ok")
     except Exception as e:
         log(f"Load error: {e}", "error")
         try:
-            model = WhisperModel(sz, device="cpu", compute_type="int8")
+            model = WhisperModel(model_src, device="cpu", compute_type="int8")
             log(f"'{sz}' loaded on CPU fallback", "ok")
         except Exception as e2:
             log(f"Fatal load error: {e2}", "error")
@@ -667,7 +698,7 @@ class Controller:
         self.nb.pack(fill="both", expand=True, padx=10, pady=4)
 
         tabs: dict[str, tk.Frame] = {}
-        for name in ("Controls", "Style", "Engine", "Filters", "History", "AI Learn"):
+        for name in ("Controls", "Style", "Engine", "Filters", "History", "AI Learn", "About"):
             f = tk.Frame(self.nb)
             self.nb.add(f, text=f"  {name}  ")
             tabs[name] = f
@@ -678,6 +709,7 @@ class Controller:
         self._build_filters(tabs["Filters"])
         self._build_history(tabs["History"])
         self._build_ai(tabs["AI Learn"])
+        self._build_about(tabs["About"])
 
         # ── Live waveform in GUI ─────────────────────────────
         wf = tk.Frame(self.root)
@@ -942,7 +974,9 @@ class Controller:
         ttk.Combobox(p, textvariable=self.model_v, values=MODEL_SIZES,
                      state="readonly", width=18
                      ).grid(row=r, column=1, padx=10, pady=5, sticky="w")
-        r += 1
+        tk.Label(p, text="Local models: ./models/tiny, ./models/base, ./models/small",
+                 font=("Arial", 9), fg="#555", anchor="w", wraplength=420).grid(row=r+1, column=0, columnspan=2, padx=10, pady=(0, 6), sticky="w")
+        r += 2
 
         self.reload_btn = tk.Button(p, text="Reload Model", relief="flat",
                                      cursor="hand2", command=self._reload_model)
@@ -1063,6 +1097,64 @@ class Controller:
         self.words_box = tk.Text(p, height=8, font=("Consolas", 9),
                                   state="disabled", relief="solid", bd=1)
         self.words_box.grid(row=5, column=0, columnspan=2, padx=10, pady=4, sticky="ew")
+
+    # ── About tab ─────────────────────────────────────────────
+    def _build_about(self, p: tk.Frame):
+        p.columnconfigure(0, weight=1)
+
+        tk.Label(
+            p, text="Caption Studio Pro",
+            font=("Impact", 22),
+        ).pack(pady=(28, 2))
+
+        tk.Label(
+            p, text="v1.1 alpha",
+            font=("Arial", 11),
+        ).pack(pady=(0, 4))
+
+        ttk.Separator(p, orient="horizontal").pack(fill="x", padx=30, pady=12)
+
+        tk.Label(
+            p,
+            text="Licensed under GNU GPL v3",
+            font=("Arial", 12, "bold"),
+        ).pack(pady=(0, 4))
+
+        tk.Label(
+            p,
+            text="Copyright \u00a9 2026 NovaCode",
+            font=("Arial", 11),
+        ).pack(pady=(0, 2))
+
+        ttk.Separator(p, orient="horizontal").pack(fill="x", padx=30, pady=12)
+
+        notice = (
+            "This program is free software: you can redistribute it\n"
+            "and/or modify it under the terms of the GNU General\n"
+            "Public License as published by the Free Software\n"
+            "Foundation, either version 3 of the License, or\n"
+            "(at your option) any later version.\n\n"
+            "This program is distributed in the hope that it will\n"
+            "be useful, but WITHOUT ANY WARRANTY; without even the\n"
+            "implied warranty of MERCHANTABILITY or FITNESS FOR A\n"
+            "PARTICULAR PURPOSE. See the GNU GPL v3 for details."
+        )
+        tk.Label(
+            p, text=notice,
+            font=("Arial", 9), justify="center",
+            wraplength=380,
+        ).pack(padx=20)
+
+        def _open_gpl(_=None):
+            import webbrowser
+            webbrowser.open("https://www.gnu.org/licenses/gpl-3.0.html")
+
+        lnk = tk.Label(
+            p, text="https://www.gnu.org/licenses/gpl-3.0.html",
+            font=("Arial", 9, "underline"), cursor="hand2",
+        )
+        lnk.pack(pady=(10, 4))
+        lnk.bind("<Button-1>", _open_gpl)
 
     # ── Helpers ───────────────────────────────────────────────
     def _lbl(self, p, row, text):
@@ -1365,9 +1457,7 @@ class Controller:
         for i, amp in enumerate(bars):
             x   = int(i * step)
             bh  = max(1, int(amp * (mid - 3)))
-            # gradient colour: dim when quiet, accent when loud
             alpha = min(1.0, amp * 2)
-            # blend between border colour and accent
             def blend(a_hex, b_hex, t):
                 ar, ag, ab = int(a_hex[1:3],16), int(a_hex[3:5],16), int(a_hex[5:7],16)
                 br, bg, bb = int(b_hex[1:3],16), int(b_hex[3:5],16), int(b_hex[5:7],16)
